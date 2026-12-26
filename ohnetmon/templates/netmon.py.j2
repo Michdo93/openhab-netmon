@@ -1,0 +1,75 @@
+# Erzeugt von openhab-netmon - Änderungen in netmon.yaml vornehmen und neu erzeugen.
+{% import "_watch.j2" as w %}
+{% set watch = w.watch(devices, P)|fromjson %}
+import time
+from datetime import datetime
+
+from openhab import Registry, logger, rule
+from openhab.triggers import GenericCronTrigger{{ ", GroupStateUpdateTrigger" if interfaces }}
+
+
+# Item, Bezeichnung, Items, von denen es abhängt
+WATCH = [
+{% for item, label, up in watch %}
+    ({{ item|q }}, {{ label|q }}, [{{ up|map("q")|join(", ") }}]),
+{% endfor %}
+]
+OFFLINE_AFTER = {{ settings.offline_after }}  # Sekunden
+since = {}     # nicht erreichbar seit
+reported = {}  # gemeldete Ausfälle
+last = {}      # letzter Zählerstand
+
+
+def state(name):
+    return str(Registry.getItemState(name))
+
+
+def report(text):
+    logger.info(text)
+    Registry.getItem("{{ P }}Message").postUpdate(text)
+    Registry.getItem("{{ P }}MessageTime").postUpdate(datetime.now().astimezone())
+    # Hier eine Benachrichtigung ergänzen, z. B. per openHAB Cloud:
+    # NotificationAction.sendBroadcastNotification(text)
+
+
+@rule(name="netmon: Ausfälle melden", uid="netmon_ausfaelle", tags=["netmon"],
+      runtime_measurement=False,
+      triggers=[GenericCronTrigger("0/15 * * * * ?")])
+def check_outages(module, input):
+    now = time.time()
+    for name, label, upstream in WATCH:
+        current = state(name)
+        if current == "OFF":
+            path_up = all(state(up) != "OFF" for up in upstream)
+            if not path_up or name not in since:  # Wartezeit läuft nur bei freiem Weg
+                since[name] = now
+            seconds = now - since[name]
+            if path_up and seconds >= OFFLINE_AFTER and name not in reported:
+                reported[name] = since[name]
+                report(f"{label} ist nicht erreichbar")
+        elif current == "ON":
+            since.pop(name, None)
+            if name in reported:
+                minutes = int((now - reported.pop(name)) // 60)
+                report(f"{label} ist wieder erreichbar (Ausfall {minutes} min)")
+    Registry.getItem("{{ P }}Problems").postUpdateIfDifferent(len(reported))
+{% if interfaces %}
+
+
+@rule(name="netmon: Datenrate aus SNMP-Zählern", uid="netmon_datenrate", tags=["netmon"],
+      runtime_measurement=False,
+      triggers=[GroupStateUpdateTrigger("{{ P }}gCounters")])
+def data_rate(module, input):
+    event = input["event"]
+    try:
+        value = int(float(str(event.getItemState())))
+    except ValueError:  # NULL oder UNDEF
+        return
+    name, now = event.getItemName(), time.time()
+    old = last.get(name)
+    last[name] = (value, now)
+    if old is None or value < old[0] or now - old[1] < 1:  # erster Wert oder Neustart
+        return
+    bits = round((value - old[0]) * 8 / (now - old[1]))
+    Registry.getItem(name.replace("Octets", "")).postUpdate(f"{bits} bit/s")
+{% endif %}

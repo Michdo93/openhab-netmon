@@ -1,0 +1,77 @@
+// Erzeugt von openhab-netmon – Änderungen in netmon.yaml vornehmen und neu erzeugen.
+
+Group {{ P }}Network "Netzwerk" <network>
+Group:Switch:OR(ON,OFF) {{ P }}gOnline "Geräte online [%d]" <network> ({{ P }}Network)
+Group:Switch:OR(ON,OFF) {{ P }}gServices "Dienste erreichbar [%d]" <network> ({{ P }}Network)
+Group:Switch:AND(ON,OFF) {{ P }}gCritical "Kritische Geräte erreichbar [%s]" <shield> ({{ P }}Network)
+Group:Number:Time:MAX {{ P }}gLatency "Höchste Latenz [%.1f ms]" <time> ({{ P }}Network) { unit="ms" }
+Group {{ P }}gMonitored "Überwacht (Meldung bei Ausfall)" ({{ P }}Network)
+Group {{ P }}gCounters "SNMP-Zähler" ({{ P }}Network)
+Group {{ P }}gHistory "Verlauf" ({{ P }}Network)
+Number {{ P }}Problems "Offene Störungen [%d]" <error> ({{ P }}Network, {{ P }}gHistory)
+String {{ P }}Message "Letzte Meldung [%s]" <text> ({{ P }}Network, {{ P }}gHistory)
+DateTime {{ P }}MessageTime "Gemeldet [%1$td.%1$tm. %1$tH:%1$tM]" <time> ({{ P }}Network)
+{% macro online(name, label, channel, groups) %}
+Switch {{ name }} {{ (label ~ " [%s]")|q }} <network> ({{ groups|join(", ") }}) ["Status"] { channel="{{ channel }}" }
+{% endmacro %}
+{% for d in devices %}
+{% set watched = [d.item, P ~ "gHistory"] + ([P ~ "gMonitored"] if d.monitor else []) %}
+
+// ---- {{ d.label }} ({{ d.address }})
+Group {{ d.item }} {{ d.label|q }} <network> ({{ P }}Network) ["NetworkAppliance"]
+{{ online(d.item ~ "_Online", d.label ~ " online", "network:pingdevice:" ~ d.id ~ ":online", watched + [P ~ "gOnline"] + ([P ~ "gCritical"] if d.critical else [])) -}}
+Number:Time {{ d.item }}_Latency "{{ d.label }} Latenz [%.2f ms]" <time> ({{ d.item }}, {{ P }}gLatency, {{ P }}gHistory) ["Measurement", "Duration"] { channel="network:pingdevice:{{ d.id }}:latency", unit="ms" }
+DateTime {{ d.item }}_LastSeen "{{ d.label }} zuletzt gesehen [%1$td.%1$tm. %1$tH:%1$tM]" <time> ({{ d.item }}) ["Status", "Timestamp"] { channel="network:pingdevice:{{ d.id }}:lastseen" }
+{% for s in d.services %}
+{{ online(d.item ~ "_" ~ s.id ~ "_Online", d.label ~ " " ~ s.label, "network:servicedevice:" ~ d.id ~ "_" ~ s.id ~ ":online", watched + [P ~ "gServices"]) -}}
+{% endfor %}
+{% for h in d.http %}
+{{ online(d.item ~ "_" ~ h.id ~ "_Online", d.label ~ " " ~ h.label, "network:httpdevice:" ~ d.id ~ "_" ~ h.id ~ ":online", watched + [P ~ "gServices"]) -}}
+Number {{ d.item }}_{{ h.id }}_Status "{{ d.label }} {{ h.label }} HTTP-Status [%d]" <network> ({{ d.item }}) ["Status"] { channel="network:httpdevice:{{ d.id }}_{{ h.id }}:httpStatus" }
+{% endfor %}
+{% if d.quality %}
+{% set c = "exec:command:quality_" ~ d.id ~ ":output" %}
+Number:Dimensionless {{ d.item }}_Loss "{{ d.label }} Paketverlust [%.1f %%]" <network> ({{ d.item }}, {{ P }}gHistory) ["Measurement"] { channel="{{ c }}"[ profile="transform:JSONPATH", function="$.loss" ], unit="%" }
+Number:Time {{ d.item }}_Jitter "{{ d.label }} Jitter [%.2f ms]" <time> ({{ d.item }}, {{ P }}gHistory) ["Measurement", "Duration"] { channel="{{ c }}"[ profile="transform:JSONPATH", function="$.jitter" ], unit="ms" }
+Number:Time {{ d.item }}_P95 "{{ d.label }} Laufzeit P95 [%.2f ms]" <time> ({{ d.item }}, {{ P }}gHistory) ["Measurement", "Duration"] { channel="{{ c }}"[ profile="transform:JSONPATH", function="$.p95" ], unit="ms" }
+{% endif %}
+{% for t in d.tls %}
+Number:Time {{ d.item }}_{{ t.id }}_CertDays "{{ d.label }} Zertifikat gültig [%d Tage]" <lock> ({{ d.item }}, {{ P }}gHistory) ["Measurement", "Duration"] { channel="exec:command:tls_{{ d.id }}_{{ t.id }}:output"[ profile="transform:JSONPATH", function="$.days" ], unit="d" }
+{% endfor %}
+{% if d.snmp %}
+String {{ d.item }}_SysName "{{ d.label }} Name laut SNMP [%s]" <text> ({{ d.item }}) ["Status"] { channel="{{ d.snmp.uid }}:sysName" }
+{% if d.snmp.host %}
+Number {{ d.item }}_Load5 "{{ d.label }} Last 5 min [%.0f %%]" <line> ({{ d.item }}, {{ P }}gHistory) ["Measurement"] { channel="{{ d.snmp.uid }}:load5" }
+Number:DataAmount {{ d.item }}_MemTotal "{{ d.label }} Speicher gesamt [%.0f MiB]" <line> ({{ d.item }}) ["Measurement"] { channel="{{ d.snmp.uid }}:memTotal", unit="MiB" }
+Number:DataAmount {{ d.item }}_MemFree "{{ d.label }} Speicher frei [%.0f MiB]" <line> ({{ d.item }}, {{ P }}gHistory) ["Measurement"] { channel="{{ d.snmp.uid }}:memFree", unit="MiB" }
+{% endif %}
+{% for i in d.snmp.interfaces %}
+{% set n = d.item ~ "_" ~ i.id %}
+{{ online(n ~ "_Link", d.label ~ " " ~ i.label ~ " Link", d.snmp.uid ~ ":" ~ i.id ~ "_link", watched) -}}
+Number {{ n }}_InOctets "{{ d.label }} {{ i.label }} Zähler ein [%d]" <none> ({{ P }}gCounters) { channel="{{ d.snmp.uid }}:{{ i.id }}_in" }
+Number {{ n }}_OutOctets "{{ d.label }} {{ i.label }} Zähler aus [%d]" <none> ({{ P }}gCounters) { channel="{{ d.snmp.uid }}:{{ i.id }}_out" }
+Number {{ n }}_Errors "{{ d.label }} {{ i.label }} Fehler [%d]" <error> ({{ d.item }}, {{ P }}gHistory) ["Status"] { channel="{{ d.snmp.uid }}:{{ i.id }}_errors" }
+Number:DataTransferRate {{ n }}_In "{{ d.label }} {{ i.label }} ein [%.2f Mbit/s]" <returnpipe> ({{ d.item }}, {{ P }}gHistory) ["Measurement"] { unit="Mbit/s" }
+Number:DataTransferRate {{ n }}_Out "{{ d.label }} {{ i.label }} aus [%.2f Mbit/s]" <flowpipe> ({{ d.item }}, {{ P }}gHistory) ["Measurement"] { unit="Mbit/s" }
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% if speedtest %}
+
+// ---- Speedtest
+Group {{ P }}Internet "Internet" <network> ({{ P }}Network)
+Number:DataTransferRate {{ P }}Internet_Down "Download [%.1f Mbit/s]" <returnpipe> ({{ P }}Internet, {{ P }}gHistory) ["Measurement"] { channel="network:speedtest:internet:rateDown", unit="Mbit/s" }
+Number:DataTransferRate {{ P }}Internet_Up "Upload [%.1f Mbit/s]" <flowpipe> ({{ P }}Internet, {{ P }}gHistory) ["Measurement"] { channel="network:speedtest:internet:rateUp", unit="Mbit/s" }
+Switch {{ P }}Internet_Running "Test läuft [%s]" <switch> ({{ P }}Internet) ["Status"] { channel="network:speedtest:internet:isRunning" }
+DateTime {{ P }}Internet_TestEnd "Letzter Test [%1$td.%1$tm. %1$tH:%1$tM]" <time> ({{ P }}Internet) ["Status", "Timestamp"] { channel="network:speedtest:internet:testEnd" }
+{% endif %}
+{% if systeminfo %}
+{% set S = P ~ "openHAB" %}
+
+// ---- openHAB-Rechner
+Group {{ S }} "openHAB-Rechner" <computer> ({{ P }}Network) ["Computer"]
+Number:Dimensionless {{ S }}_CPU "CPU-Last [%.1f %%]" <line> ({{ S }}, {{ P }}gHistory) ["Measurement"] { channel="systeminfo:computer:openhab:cpu#load", unit="%" }
+Number:Dimensionless {{ S }}_Memory "Speicher belegt [%.1f %%]" <line> ({{ S }}, {{ P }}gHistory) ["Measurement"] { channel="systeminfo:computer:openhab:memory#usedPercent", unit="%" }
+Number:Dimensionless {{ S }}_Heap "Java-Heap belegt [%.1f %%]" <line> ({{ S }}, {{ P }}gHistory) ["Measurement"] { channel="systeminfo:computer:openhab:memory#usedHeapPercent", unit="%" }
+Number:Time {{ S }}_Uptime "Laufzeit [%.0f h]" <time> ({{ S }}) ["Measurement", "Duration"] { channel="systeminfo:computer:openhab:cpu#uptime", unit="h" }
+{% endif %}

@@ -1,0 +1,17 @@
+{# Liste der überwachten Items: (Item, Bezeichnung, [Items, von denen es abhängt]) #}
+{% macro watch(devices, P) %}
+{% set out = [] %}
+{% for d in devices if d.monitor %}
+{% set up = [] %}
+{% for u in d.upstream %}{% set _ = up.append(P ~ u ~ "_Online") %}{% endfor %}
+{% set _ = out.append([d.item ~ "_Online", d.label, up]) %}
+{% set own = [d.item ~ "_Online"] + up %}
+{% for s in d.services + d.http %}
+{% set _ = out.append([d.item ~ "_" ~ s.id ~ "_Online", d.label ~ " – " ~ s.label, own]) %}
+{% endfor %}
+{% if d.snmp %}{% for i in d.snmp.interfaces %}
+{% set _ = out.append([d.item ~ "_" ~ i.id ~ "_Link", d.label ~ " – " ~ i.label, own]) %}
+{% endfor %}{% endif %}
+{% endfor %}
+{{ out|tojson }}
+{%- endmacro %}

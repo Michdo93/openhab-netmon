@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openhab-netmon"
+description = "Network monitoring with openHAB: things, items, rules, probes and availability reports from one YAML file"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Michael Christian Dörflinger" }]
+keywords = ["openhab", "network", "monitoring", "snmp", "smart-home"]
+dependencies = ["Jinja2>=3.1", "PyYAML>=6.0", "python-openhab-rest-client>=21.4"]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+ohnetmon = "ohnetmon.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Michdo93/openhab-netmon"
+
+[tool.setuptools]
+packages = ["ohnetmon"]
+
+[tool.setuptools.package-data]
+ohnetmon = ["templates/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ohnetmon.__version__" }

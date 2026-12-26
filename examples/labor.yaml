@@ -1,0 +1,81 @@
+# openhab-netmon – das virtuelle Labornetz aus labor/labor.sh
+settings:
+  refresh: 15              # Sekunden; im echten Netz genügen 60
+  snmp_refresh: 15
+  offline_after: 45        # Sekunden bis zur Meldung
+  command: /usr/local/bin/ohnetmon
+
+devices:
+  - id: router
+    label: Router
+    address: 192.168.50.1
+    mac: "02:50:00:00:00:01"
+    critical: true
+    http:
+      - {id: web, url: "http://192.168.50.1/", label: Weboberfläche}
+    snmp:
+      community: public
+      interfaces:
+        - {index: 2, id: lan, label: LAN}
+        - {index: 3, id: wan, label: Internet}
+
+  - id: nas
+    label: NAS
+    address: 192.168.50.10
+    mac: "02:50:00:00:00:10"
+    critical: true
+    depends_on: router
+    services:
+      - {id: smb, port: 445, label: Dateifreigabe}
+    http:
+      - {id: web, url: "http://192.168.50.10:5000/", label: Weboberfläche}
+    snmp:
+      version: v3
+      user: openhab
+      auth_protocol: SHA
+      auth_passphrase: labor-auth-123
+      priv_protocol: AES128
+      priv_passphrase: labor-priv-123
+      host: true
+
+  - id: drucker
+    label: Drucker
+    address: 192.168.50.20
+    services:
+      - {id: raw, port: 9100, label: Druckdienst}
+
+  - id: server
+    label: Server
+    address: 192.168.50.30
+    critical: true
+    depends_on: router
+    services:
+      - {id: ssh, port: 22, label: SSH}
+      - {id: mqtt, port: 1883, label: MQTT}
+    http:
+      - {id: health, url: "http://192.168.50.30:8080/health", label: Health-Check}
+    tls:
+      - {id: https, port: 8443, label: HTTPS, name: server.labor}
+
+  - id: kamera
+    label: Kamera
+    address: 192.168.50.40
+    services:
+      - {id: rtsp, port: 554, label: Videostream}
+    quality: {count: 20, interval: 60}
+
+  - id: handy
+    label: Handy
+    address: 192.168.50.50
+    mac: "02:50:00:00:00:50"
+    arp: true
+    monitor: false         # Handy darf weg sein, ohne dass eine Meldung kommt
+
+  - id: pc
+    label: Labor-PC
+    address: 192.168.50.60
+    mac: "02:50:00:00:00:60"
+    monitor: false
+
+speedtest: {url: "http://203.0.113.10/", file: 10M.iso, refresh: 10}
+systeminfo: true

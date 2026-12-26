@@ -1,0 +1,60 @@
+// Erzeugt von openhab-netmon – Änderungen in netmon.yaml vornehmen und neu erzeugen.
+sitemap {{ settings.sitemap }} label="Netzwerk" {
+    Frame label="Übersicht" {
+        Text item={{ P }}gCritical valuecolor=[ON="green", OFF="red"]
+        Text item={{ P }}gOnline
+        Text item={{ P }}gServices
+        Text item={{ P }}gLatency
+        Text item={{ P }}Problems valuecolor=[>0="red", 0="green"]
+        Text item={{ P }}Message
+        Text item={{ P }}MessageTime
+    }
+    Frame label="Geräte" {
+{% for d in devices %}
+        Text item={{ d.item }}_Online label={{ (d.label ~ " [%s]")|q }} valuecolor=[ON="green", OFF="red"] {
+            Text item={{ d.item }}_Latency
+            Text item={{ d.item }}_LastSeen
+{% for s in d.services + d.http %}
+            Text item={{ d.item }}_{{ s.id }}_Online valuecolor=[ON="green", OFF="red"]
+{% endfor %}
+{% if d.quality %}
+            Text item={{ d.item }}_Loss valuecolor=[>=5="red", >=1="orange"]
+            Text item={{ d.item }}_Jitter
+            Text item={{ d.item }}_P95
+{% endif %}
+{% for t in d.tls %}
+            Text item={{ d.item }}_{{ t.id }}_CertDays valuecolor=[<14="red", <30="orange"]
+{% endfor %}
+{% if d.snmp %}
+{% if d.snmp.host %}
+            Text item={{ d.item }}_Load5
+            Text item={{ d.item }}_MemFree
+{% endif %}
+{% for i in d.snmp.interfaces %}
+            Text item={{ d.item }}_{{ i.id }}_Link valuecolor=[ON="green", OFF="red"]
+            Text item={{ d.item }}_{{ i.id }}_In
+            Text item={{ d.item }}_{{ i.id }}_Out
+{% endfor %}
+{% endif %}
+{% if settings.persistence %}
+            Chart item={{ d.item }}_Latency period=D refresh=60000 service={{ settings.persistence|q }}
+{% endif %}
+        }
+{% endfor %}
+    }
+{% if speedtest %}
+    Frame label="Internet" {
+        Text item={{ P }}Internet_Down
+        Text item={{ P }}Internet_Up
+        Text item={{ P }}Internet_TestEnd
+    }
+{% endif %}
+{% if systeminfo %}
+    Frame label="openHAB-Rechner" {
+        Text item={{ P }}openHAB_CPU
+        Text item={{ P }}openHAB_Memory
+        Text item={{ P }}openHAB_Heap valuecolor=[>=90="red", >=75="orange"]
+        Text item={{ P }}openHAB_Uptime
+    }
+{% endif %}
+}

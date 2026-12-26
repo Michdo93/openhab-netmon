@@ -1,0 +1,54 @@
+// Erzeugt von openhab-netmon – Änderungen in netmon.yaml vornehmen und neu erzeugen.
+{% for d in devices %}
+
+// ---- {{ d.label }} ({{ d.address }})
+Thing network:pingdevice:{{ d.id }} {{ d.label|q }} @ {{ d.location|q }} [ hostname={{ d.address|q }}{% if d.mac %}, macAddress={{ d.mac|q }}{% endif %}, refreshInterval={{ d.refresh * 1000 }}, useArpPing={{ d.arp|lower }}{% if not d.arp %}, useIOSWakeUp=false{% endif %} ]
+{% for s in d.services %}
+Thing network:servicedevice:{{ d.id }}_{{ s.id }} {{ (d.label ~ " – " ~ s.label)|q }} @ {{ d.location|q }} [ hostname={{ d.address|q }}, port={{ s.port }}, refreshInterval={{ d.refresh * 1000 }} ]
+{% endfor %}
+{% for h in d.http %}
+Thing network:httpdevice:{{ d.id }}_{{ h.id }} {{ (d.label ~ " – " ~ h.label)|q }} @ {{ d.location|q }} [ url={{ h.url|q }}, refreshInterval={{ d.refresh * 1000 }} ]
+{% endfor %}
+{% if d.quality %}
+Thing exec:command:quality_{{ d.id }} {{ (d.label ~ " – Leitungsqualität")|q }} @ {{ d.location|q }} [ command={{ d.quality.command|q }}, interval={{ d.quality.interval }}, timeout={{ d.quality.timeout }}, autorun=false ]
+{% endif %}
+{% for t in d.tls %}
+Thing exec:command:tls_{{ d.id }}_{{ t.id }} {{ (d.label ~ " – Zertifikat " ~ t.label)|q }} @ {{ d.location|q }} [ command={{ t.command|q }}, interval=21600, timeout=15, autorun=false ]
+{% endfor %}
+{% if d.snmp %}
+{% set s = d.snmp %}
+{% if s.version == "v3" %}
+{% set auth %}
+, user={{ s.user|q }}{% if s.auth_passphrase %}, securityModel="{{ "AUTH_PRIV" if s.priv_passphrase else "AUTH_NO_PRIV" }}", authProtocol={{ s.auth_protocol|default("SHA")|q }}, authPassphrase={{ s.auth_passphrase|q }}{% endif %}{% if s.priv_passphrase %}, privProtocol={{ s.priv_protocol|default("AES128")|q }}, privPassphrase={{ s.priv_passphrase|q }}{% endif %}
+{% endset %}
+{% else %}
+{% set auth %}
+, protocol="{{ s.version }}", community={{ s.community|q }}
+{%- endset %}
+{% endif %}
+Thing {{ s.uid }} {{ (d.label ~ " – SNMP")|q }} @ {{ d.location|q }} [ hostname={{ d.address|q }}, port={{ s.port }}{{ auth|trim("\n") }}, refresh={{ settings.snmp_refresh }} ] {
+    Channels:
+        Type string : sysName [ oid=".1.3.6.1.2.1.1.5.0", mode="READ" ]
+        Type number : sysUpTime [ oid=".1.3.6.1.2.1.1.3.0", mode="READ" ]
+{% if s.host %}
+        Type number : load5 [ oid=".1.3.6.1.4.1.2021.10.1.5.2", mode="READ" ]
+        Type number : memTotal [ oid=".1.3.6.1.4.1.2021.4.5.0", mode="READ", unit="kiB" ]
+        Type number : memFree [ oid=".1.3.6.1.4.1.2021.4.6.0", mode="READ", unit="kiB" ]
+{% endif %}
+{% for i in s.interfaces %}
+        Type switch : {{ i.id }}_link [ oid=".1.3.6.1.2.1.2.2.1.8.{{ i.index }}", mode="READ", datatype="INT32", onvalue="1", offvalue="2" ]
+        Type number : {{ i.id }}_in [ oid=".1.3.6.1.2.1.31.1.1.1.6.{{ i.index }}", mode="READ" ]
+        Type number : {{ i.id }}_out [ oid=".1.3.6.1.2.1.31.1.1.1.10.{{ i.index }}", mode="READ" ]
+        Type number : {{ i.id }}_errors [ oid=".1.3.6.1.2.1.2.2.1.14.{{ i.index }}", mode="READ" ]
+{% endfor %}
+}
+{% endif %}
+{% endfor %}
+{% if speedtest %}
+
+Thing network:speedtest:internet "Internet – Speedtest" @ {{ settings.location|q }} [ url={{ speedtest.url|q }}, fileName={{ speedtest.file|q }}, uploadSize={{ speedtest.upload_size }}, refreshInterval={{ speedtest.refresh }}, initialDelay=2 ]
+{% endif %}
+{% if systeminfo %}
+
+Thing systeminfo:computer:openhab "openHAB-Rechner" @ {{ settings.location|q }} [ interval_high=30, interval_medium=60 ]
+{% endif %}

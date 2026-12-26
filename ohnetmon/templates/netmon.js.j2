@@ -1,0 +1,75 @@
+// Erzeugt von openhab-netmon – Änderungen in netmon.yaml vornehmen und neu erzeugen.
+{% import "_watch.j2" as w %}
+{% set watch = w.watch(devices, P)|fromjson %}
+
+// Item, Bezeichnung, Items, von denen es abhängt
+const WATCH = [
+{% for item, label, up in watch %}
+  [{{ item|q }}, {{ label|q }}, [{{ up|map("q")|join(", ") }}]]{{ "," if not loop.last }}
+{% endfor %}
+];
+const OFFLINE_AFTER = {{ settings.offline_after }}; // Sekunden
+const since = new Map(); // nicht erreichbar seit
+const reported = new Map(); // gemeldete Ausfälle
+const last = new Map(); // letzter Zählerstand
+
+function report (text) {
+  console.info(text);
+  items.getItem('{{ P }}Message').postUpdate(text);
+  items.getItem('{{ P }}MessageTime').postUpdate(time.ZonedDateTime.now());
+  // Hier eine Benachrichtigung ergänzen, z. B. per openHAB Cloud:
+  // actions.notificationBuilder(text).send();
+}
+
+rules.JSRule({
+  name: 'netmon: Ausfälle melden',
+  id: 'netmon_ausfaelle',
+  tags: ['netmon'],
+  triggers: [triggers.GenericCronTrigger('0/15 * * * * ?')],
+  execute: () => {
+    const now = Date.now();
+    for (const [name, label, upstream] of WATCH) {
+      const state = items.getItem(name).state;
+      if (state === 'OFF') {
+        const pathUp = upstream.every((up) => items.getItem(up).state !== 'OFF');
+        // Solange der Weg zum Gerät gestört ist, läuft die Wartezeit nicht
+        if (!pathUp || !since.has(name)) since.set(name, now);
+        const seconds = (now - since.get(name)) / 1000;
+        if (pathUp && seconds >= OFFLINE_AFTER && !reported.has(name)) {
+          reported.set(name, since.get(name));
+          report(`${label} ist nicht erreichbar`);
+        }
+      } else if (state === 'ON') {
+        since.delete(name);
+        if (reported.has(name)) {
+          const minutes = Math.floor((now - reported.get(name)) / 60000);
+          reported.delete(name);
+          report(`${label} ist wieder erreichbar (Ausfall ${minutes} min)`);
+        }
+      }
+    }
+    const problems = items.getItem('{{ P }}Problems');
+    if (problems.state !== String(reported.size)) problems.postUpdate(reported.size);
+  }
+});
+{% if interfaces %}
+
+rules.JSRule({
+  name: 'netmon: Datenrate aus SNMP-Zählern',
+  id: 'netmon_datenrate',
+  tags: ['netmon'],
+  triggers: [triggers.GroupStateUpdateTrigger('{{ P }}gCounters')],
+  execute: (event) => {
+    const value = Number(event.receivedState ?? event.newState);
+    if (Number.isNaN(value)) return;
+    const now = Date.now();
+    const old = last.get(event.itemName);
+    last.set(event.itemName, { value, now });
+    if (!old || value < old.value) return; // erster Wert oder Gerät neu gestartet
+    const millis = now - old.now;
+    if (millis < 1000) return;
+    const bits = Math.round((value - old.value) * 8000 / millis);
+    items.getItem(event.itemName.replace('Octets', '')).postUpdate(`${bits} bit/s`);
+  }
+});
+{% endif %}

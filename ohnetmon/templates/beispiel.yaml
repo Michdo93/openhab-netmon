@@ -1,0 +1,20 @@
+# openhab-netmon – Beschreibung des Netzes, frei editierbar
+settings:
+  offline_after: 90        # Sekunden bis zur Meldung
+devices:
+  - id: router
+    label: Router
+    address: 192.168.50.1
+    critical: true
+    snmp:
+      community: public
+      interfaces:
+        - {index: 3, id: wan, label: Internet}
+  - id: nas
+    label: NAS
+    address: 192.168.50.10
+    depends_on: router
+    services:
+      - {id: smb, port: 445, label: Dateifreigabe}
+    http:
+      - {id: web, url: "http://192.168.50.10:5000/", label: Weboberfläche}

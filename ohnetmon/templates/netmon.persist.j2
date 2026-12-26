@@ -1,0 +1,9 @@
+// Erzeugt von openhab-netmon. Gibt es die Datei in openHAB schon, nur die Zeilen
+// aus "Items" übernehmen – je Dienst ist genau eine .persist-Datei erlaubt.
+Strategies {
+    everyMinute : "0 * * * * ?"
+}
+
+Items {
+    {{ P }}gHistory*, {{ P }}gOnline, {{ P }}gServices, {{ P }}gLatency : strategy = everyChange, everyMinute, restoreOnStartup
+}

@@ -1,0 +1,9 @@
+# openhab-netmon: diese Zeilen an misc/exec.whitelist anhängen
+{% for d in devices %}
+{% if d.quality %}
+{{ d.quality.command }}
+{% endif %}
+{% for t in d.tls %}
+{{ t.command }}
+{% endfor %}
+{% endfor %}

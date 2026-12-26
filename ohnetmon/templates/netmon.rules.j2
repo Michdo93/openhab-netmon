@@ -1,0 +1,78 @@
+// Erzeugt von openhab-netmon – Änderungen in netmon.yaml vornehmen und neu erzeugen.
+{% import "_watch.j2" as w %}
+{% set watch = w.watch(devices, P)|fromjson %}
+import java.util.Map
+import java.time.Duration
+
+// Item -> [Bezeichnung, Items, von denen es abhängt ...]
+val WATCH = newLinkedHashMap(
+{% for item, label, up in watch %}
+    {{ item|q }} -> newArrayList({{ ([label] + up)|map("q")|join(", ") }}){{ "," if not loop.last }}
+{% endfor %}
+)
+val long OFFLINE_AFTER = {{ settings.offline_after }}   // Sekunden
+val Map<String, ZonedDateTime> since = newHashMap        // nicht erreichbar seit
+val Map<String, ZonedDateTime> reported = newHashMap     // gemeldete Ausfälle
+val Map<String, Long> lastValue = newHashMap             // letzter Zählerstand
+val Map<String, ZonedDateTime> lastTime = newHashMap
+
+rule "netmon: Ausfälle melden"
+when
+    Time cron "0/15 * * * * ?"
+then
+    val jetzt = now
+    {{ P }}gMonitored.members.forEach[ item |
+        val name = item.name
+        val state = item.state
+        val info = WATCH.get(name)
+        val label = info.get(0)
+        var String text = null
+        if (state == OFF) {
+            val pathUp = info.tail.forall[ up |
+                {{ P }}gOnline.members.findFirst[ i | i.name == up ].state != OFF ]
+            // Solange der Weg zum Gerät gestört ist, läuft die Wartezeit nicht
+            if (!pathUp || !since.containsKey(name)) since.put(name, jetzt)
+            val seconds = Duration.between(since.get(name), jetzt).seconds
+            if (pathUp && seconds >= OFFLINE_AFTER && !reported.containsKey(name)) {
+                reported.put(name, since.get(name))
+                text = label + " ist nicht erreichbar"
+            }
+        } else if (state == ON) {
+            since.remove(name)
+            val gemeldet = reported.remove(name)
+            if (gemeldet !== null) {
+                text = label + " ist wieder erreichbar (Ausfall "
+                    + Duration.between(gemeldet, jetzt).toMinutes + " min)"
+            }
+        }
+        if (text !== null) {
+            logInfo("netmon", text)
+            {{ P }}Message.postUpdate(text)
+            {{ P }}MessageTime.postUpdate(new DateTimeType(jetzt))
+            // Hier eine Benachrichtigung ergänzen, z. B. per openHAB Cloud:
+            // sendBroadcastNotification(text)
+        }
+    ]
+    if ({{ P }}Problems.state != new DecimalType(reported.size)) {
+        {{ P }}Problems.postUpdate(reported.size)
+    }
+end
+{% if interfaces %}
+
+rule "netmon: Datenrate aus SNMP-Zählern"
+when
+    Member of {{ P }}gCounters received update
+then
+    if (!(newState instanceof Number)) return;
+    val name = triggeringItemName
+    val value = (newState as Number).longValue
+    val jetzt = now
+    val old = lastValue.put(name, value)
+    val oldTime = lastTime.put(name, jetzt)
+    if (old === null || value < old) return;    // erster Wert oder Gerät neu gestartet
+    val millis = Duration.between(oldTime, jetzt).toMillis
+    if (millis < 1000) return;
+    val bits = (value - old) * 8000 / millis
+    postUpdate(name.replace("Octets", ""), bits + " bit/s")
+end
+{% endif %}
