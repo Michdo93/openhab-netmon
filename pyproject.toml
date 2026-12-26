@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -23,10 +23,10 @@ ohnetmon = "ohnetmon.cli:main"
 Homepage = "https://github.com/Michdo93/openhab-netmon"
 
 [tool.setuptools]
-packages = ["ohnetmon"]
+packages = ["ohnetmon", "ohnetmon.templates"]
 
 [tool.setuptools.package-data]
-ohnetmon = ["templates/*"]
+"ohnetmon.templates" = ["*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "ohnetmon.__version__" }

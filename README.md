@@ -28,11 +28,13 @@ Tested with openHAB 5.3.0.
 ## Installation
 
 ```bash
-git clone https://github.com/Michdo93/openhab-netmon.git
+sudo apt install python3-venv          # Debian, Ubuntu, Raspberry Pi OS
 sudo python3 -m venv /opt/openhab-netmon
-sudo /opt/openhab-netmon/bin/pip install ./openhab-netmon
+sudo /opt/openhab-netmon/bin/pip install openhab-netmon
 sudo ln -s /opt/openhab-netmon/bin/ohnetmon /usr/local/bin/ohnetmon
 ```
+
+Update: `sudo /opt/openhab-netmon/bin/pip install -U openhab-netmon`
 
 ## Quick start
 
